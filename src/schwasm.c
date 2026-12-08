@@ -55,7 +55,7 @@ struct Schwasm_Node *schwasm_create_node(struct Schwasm *schwasm, enum Schwasm_O
     return &schwasm->nodes.data[schwasm->nodes.count - 1];
 }
 
-inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, long value, Sp_Lexer_Token_Line token_line) {
+inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, uint16_t addr, bool from_label, long value, Sp_Lexer_Token_Line token_line) {
     switch (op) {
         // 8-bit registers
         case SCHWASM_OP_LDAA_IMM:
@@ -100,7 +100,11 @@ inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, lon
         case SCHWASM_OP_BNE:
         case SCHWASM_OP_BN:
         case SCHWASM_OP_BP:
-            if (value > UINT8_MAX) {
+            if (from_label) {
+                if ((addr + 1) >> 8 != value >> 8) {
+                    sp_die(1, SCHWASM_FILE_FMT " Cannot branch to (0x%04lX)\n", schwasm_file_arg(schwasm->filename, token_line), value);
+                }
+            } else if (value > UINT8_MAX) {
                 sp_die(1, SCHWASM_FILE_FMT " Cannot branch to (0x%04lX)\n", schwasm_file_arg(schwasm->filename, token_line), value);
             }
             break;
@@ -131,7 +135,7 @@ void *schwasm_define_label(struct Schwasm *schwasm, const Sp_String_View *label,
         }
         for (size_t i = 0; i < query->value.deferred.count; ++i) {
             struct Schwasm_Node *node = &schwasm->nodes.data[query->value.deferred.data[i].index];
-            schwasm_op_validate(schwasm, node->op, value, query->value.deferred.data[i].token_line);
+            schwasm_op_validate(schwasm, node->op, node->addr, true, value, query->value.deferred.data[i].token_line);
             schwasm_node_edit(node, (uint16_t) value);
         }
         sp_da_free(&query->value.deferred);

@@ -86,7 +86,7 @@ static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
             schwasm_create_node(schwasm, op, (uint16_t) value);
             sp_da_push(&query->value.deferred, ((struct Schwasm_Label_Defer) {.index = schwasm->nodes.count - 1, .token_line = token_line}));
         } else {
-            schwasm_op_validate(schwasm, op, value, token_line);
+            schwasm_op_validate(schwasm, op, schwasm->addr, false, value, token_line);
             schwasm_create_node(schwasm, op, (uint16_t) value);
         }
     } else { // extended addressing
@@ -150,7 +150,7 @@ static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
                 schwasm_create_node(schwasm, op, (uint16_t) value);
                 sp_da_push(&query->value.deferred, ((struct Schwasm_Label_Defer) {.index = schwasm->nodes.count - 1, .token_line = token_line}));
             } else {
-                schwasm_op_validate(schwasm, op, value, token_line);
+                schwasm_op_validate(schwasm, op, schwasm->addr, false, value, token_line);
                 schwasm_create_node(schwasm, op, (uint16_t) value);
             }
         } else {
@@ -158,7 +158,7 @@ static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
                 schwasm_create_node(schwasm, op, (uint16_t) value);
                 sp_da_push(&query->value.deferred, ((struct Schwasm_Label_Defer) {.index = schwasm->nodes.count - 1, .token_line = token_line}));
             } else {
-                schwasm_op_validate(schwasm, op, value, token_line);
+                schwasm_op_validate(schwasm, op, schwasm->addr, false, value, token_line);
                 schwasm_create_node(schwasm, op, (uint16_t) value);
             }
         }
@@ -243,7 +243,7 @@ static inline void st_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
             schwasm_create_node(schwasm, op, (uint16_t) addr);
             sp_da_push(&query->value.deferred, ((struct Schwasm_Label_Defer) {.index = schwasm->nodes.count - 1, .token_line = token_line}));
         } else {
-            schwasm_op_validate(schwasm, op, addr, token_line);
+            schwasm_op_validate(schwasm, op, schwasm->addr, false, addr, token_line);
             schwasm_create_node(schwasm, op, (uint16_t) addr);
         }
     }
@@ -284,7 +284,7 @@ static inline void branch_ex(struct Schwasm *schwasm, enum Schwasm_Op op) {
             schwasm_create_node(schwasm, op, (uint16_t) addr);
             sp_da_push(&query->value.deferred, ((struct Schwasm_Label_Defer) {.index = schwasm->nodes.count - 1, .token_line = token_line}));
         } else {
-            schwasm_op_validate(schwasm, op, addr, token_line);
+            schwasm_op_validate(schwasm, op, schwasm->addr, query != NULL, addr, token_line);
             schwasm_create_node(schwasm, op, (uint16_t) addr);
         }
     }
