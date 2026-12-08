@@ -1,5 +1,5 @@
-#include "schwasm.h"
 #include "ir.h"
+#include "schwasm.h"
 
 #include <assert.h>
 #include <sptl.h>
@@ -61,16 +61,14 @@ inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, lon
         case SCHWASM_OP_LDAA_IMM:
         case SCHWASM_OP_LDAB_IMM:
             if (value > UINT8_MAX) {
-                sp_die(1, SCHWASM_FILE_FMT " Value too large; register is 8-bits\n",
-                       schwasm_file_arg(schwasm->filename, token_line));
+                sp_die(1, SCHWASM_FILE_FMT " Value too large; register is 8-bits\n", schwasm_file_arg(schwasm->filename, token_line));
             }
             break;
         // 16-bit registers
         case SCHWASM_OP_LDX_IMM:
         case SCHWASM_OP_LDY_IMM:
             if (value > UINT16_MAX) {
-                sp_die(1, SCHWASM_FILE_FMT " Value too large; register is 16-bits\n",
-                       schwasm_file_arg(schwasm->filename, token_line));
+                sp_die(1, SCHWASM_FILE_FMT " Value too large; register is 16-bits\n", schwasm_file_arg(schwasm->filename, token_line));
             }
             break;
         // 8-bit disp (indexed addressing)
@@ -83,8 +81,7 @@ inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, lon
         case SCHWASM_OP_STAB_X:
         case SCHWASM_OP_STAB_Y:
             if (value > UINT8_MAX) {
-                sp_die(1, SCHWASM_FILE_FMT " Value too large; 8-bit displacement expected\n",
-                       schwasm_file_arg(schwasm->filename, token_line));
+                sp_die(1, SCHWASM_FILE_FMT " Value too large; 8-bit displacement expected\n", schwasm_file_arg(schwasm->filename, token_line));
             }
             break;
         // Extended addressing
@@ -95,8 +92,7 @@ inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, lon
         case SCHWASM_OP_STAA:
         case SCHWASM_OP_STAB:
             if (value > RAM_END) {
-                sp_die(1, SCHWASM_FILE_FMT " Address out of bounds (0x%04lX)\n",
-                       schwasm_file_arg(schwasm->filename, token_line), value);
+                sp_die(1, SCHWASM_FILE_FMT " Address out of bounds (0x%04lX)\n", schwasm_file_arg(schwasm->filename, token_line), value);
             }
             break;
         // Branching
@@ -105,8 +101,7 @@ inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, lon
         case SCHWASM_OP_BN:
         case SCHWASM_OP_BP:
             if (value > UINT8_MAX) {
-                sp_die(1, SCHWASM_FILE_FMT " Cannot branch to (0x%04lX)\n",
-                       schwasm_file_arg(schwasm->filename, token_line), value);
+                sp_die(1, SCHWASM_FILE_FMT " Cannot branch to (0x%04lX)\n", schwasm_file_arg(schwasm->filename, token_line), value);
             }
             break;
         default:
@@ -114,19 +109,19 @@ inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, lon
     }
 }
 
-void* schwasm_depend_label(struct Schwasm *schwasm, Sp_String_View label) {
-    sp_ht_node_t(&schwasm->label_table)* query = NULL;
+void *schwasm_depend_label(struct Schwasm *schwasm, Sp_String_View label) {
+    sp_ht_node_t(&schwasm->label_table) *query = NULL;
 
     sp_ht_get(&schwasm->label_table, label, &query);
 
     if (query) return query;
-    sp_ht_insert(&schwasm->label_table, label, ((struct Schwasm_Label_Entry) { .defined = false }));
+    sp_ht_insert(&schwasm->label_table, label, ((struct Schwasm_Label_Entry) {.defined = false}));
     sp_ht_get(&schwasm->label_table, label, &query);
 
     return query;
 }
 
-void* schwasm_define_label(struct Schwasm *schwasm, const Sp_String_View *label, long value) {
+void *schwasm_define_label(struct Schwasm *schwasm, const Sp_String_View *label, long value) {
     sp_ht_node_t(&schwasm->label_table) *query = NULL;
     sp_ht_get(&schwasm->label_table, *label, &query);
 
