@@ -65,15 +65,19 @@ int main(int argc, char **argv) {
         sp_die(1, "Usage: `schwasm file.asm`\n");
     }
 
-    struct Schwasm schwasm = schwasm_init(input_path);
-    if (splexer_init(&schwasm.lexer, input_path) != 0) {
+    FILE *input_file = fopen(input_path, "rb");
+    Sp_String_Builder file_contents = {0};
+    if (sp_sb_append_file(&file_contents, input_file) < 0) {
         sp_die(1,
                "Unable to open file: \"%s\": %s\n",
                input_path,
                strerror(errno));
     }
+    fclose(input_file);
 
+    struct Schwasm schwasm = schwasm_init(input_path, (Sp_String_View) {.ptr = file_contents.data, .count = file_contents.count});
     schwasm_generate_ir(&schwasm);
+
     Schwasm_Nodes *nodes = &(Schwasm_Nodes) {0};
 
     if (schwasm.addr_unsorted) {
@@ -253,6 +257,7 @@ int main(int argc, char **argv) {
 
     sp_da_free(nodes);
     schwasm_destroy(&schwasm);
+    sp_da_free(&file_contents);
 
     // "calloc" until end
     if (0x0FFF >= rom_next_addr) {

@@ -114,7 +114,7 @@ struct Schwasm_Node {
 
 struct Schwasm_Label_Defer {
     size_t index;
-    Sp_Lexer_Token_Line token_line;
+    Splexer_Token_Line token_line;
 };
 struct Schwasm_Label_Entry {
     bool defined;
@@ -126,7 +126,7 @@ typedef Sp_Dynamic_Array(struct Schwasm_Node) Schwasm_Nodes;
 typedef Sp_Hash_Table(Sp_String_View, struct Schwasm_Label_Entry) Schwasm_Label_Table;
 
 struct Schwasm {
-    Sp_Lexer lexer;
+    Splexer lexer;
     Schwasm_Nodes nodes;
     Sp_Bitset used_addrs;
     Schwasm_Label_Table label_table;
@@ -146,18 +146,18 @@ enum Schwasm_Value_Type {
     SCHWASM_VALUE_LABEL
 };
 
-extern struct Schwasm schwasm_init(const char *filename);
+extern struct Schwasm schwasm_init(const char *filename, Sp_String_View src_sv);
 extern void schwasm_expect_org(struct Schwasm *schwasm);
 extern struct Schwasm_Node *schwasm_create_node(struct Schwasm *schwasm, enum Schwasm_Op op, uint16_t dword);
-extern void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, uint16_t addr, bool from_label, long value, Sp_Lexer_Token_Line token_line);
+extern void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, uint16_t addr, bool from_label, long value, Splexer_Token_Line token_line);
 /* Declares a dependency to a specified label. Always returns the `sp_ht_node_t *` temporary. Assembler will fail in the event this dependency is not satisfied. */
 extern void *schwasm_depend_label(struct Schwasm *schwasm, Sp_String_View label);
 /* Defines a label, then returns the `sp_ht_node_t *` temporary to the node. If defining failed (duplicate keys found), return `NULL`. */
 extern void *schwasm_define_label(struct Schwasm *schwasm, const Sp_String_View *label, long value);
 extern void schwasm_node_edit(struct Schwasm_Node *node, uint16_t dword);
-extern const Sp_Lexer_Token *schwasm_get_token(struct Schwasm *schwasm);
-extern const Sp_Lexer_Token *schwasm_peek_token(struct Schwasm *schwasm);
-extern const Sp_Lexer_Token *schwasm_next_token(struct Schwasm *schwasm);
+extern const Splexer_Token *schwasm_get_token(struct Schwasm *schwasm);
+extern const Splexer_Token *schwasm_peek_token(struct Schwasm *schwasm);
+extern const Splexer_Token *schwasm_next_token(struct Schwasm *schwasm);
 extern enum Schwasm_Value_Type schwasm_expect_value(struct Schwasm *schwasm);
 
 extern void schwasm_generate_ir(struct Schwasm *schwasm);

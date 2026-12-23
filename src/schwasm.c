@@ -4,20 +4,50 @@
 #include <assert.h>
 #include <sptl.h>
 
-struct Schwasm schwasm_init(const char *filename) {
+struct Schwasm schwasm_init(const char *filename, Sp_String_View src_sv) {
     struct Schwasm schwasm = {
         .filename = filename,
     };
+
+    static const Splexer_Comment_Rule single_comment = {
+        .start_pattern = sp_cstr_slice(";"),
+        .policy = SPLEXER_COMMENT_IGNORE,
+    };
+    static const Splexer_Comment_Rule blocked_comment = {
+        .start_pattern = sp_cstr_slice("//"),
+        .policy = SPLEXER_COMMENT_REJECT,
+    };
+    static const Splexer_Comment_Rule blocked_multicomment = {
+        .start_pattern = sp_cstr_slice("/*"),
+        .end_pattern = sp_cstr_slice("*/"),
+        .policy = SPLEXER_COMMENT_REJECT,
+    };
+
+    if (splexer_init(&schwasm.lexer, src_sv) != 0) {
+        sp_die(1, "splexer_init()");
+    }
+
+    if (splexer_comment_rule_register(&schwasm.lexer, &single_comment) != 0) {
+        sp_die(1, "splexer_comment_rule_register()");
+    }
+
+    if (splexer_comment_rule_register(&schwasm.lexer, &blocked_comment) != 0) {
+        sp_die(1, "splexer_comment_rule_register()");
+    }
+
+    if (splexer_comment_rule_register(&schwasm.lexer, &blocked_multicomment) != 0) {
+        sp_die(1, "splexer_comment_rule_register()");
+    }
 
     return schwasm;
 }
 
 void schwasm_expect_org(struct Schwasm *schwasm) {
     if (!schwasm->addr_valid) {
-        Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
+        Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
         sp_die(1, SCHWASM_FILE_FMT " No preceding ORG to define initial address\n", schwasm_file_arg(schwasm->filename, token_line));
     } else if (schwasm->addr > RAM_END) {
-        Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
+        Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
         sp_die(1, SCHWASM_FILE_FMT " Address out of bounds\n", schwasm_file_arg(schwasm->filename, token_line));
     }
 }
@@ -31,7 +61,7 @@ struct Schwasm_Node *schwasm_create_node(struct Schwasm *schwasm, enum Schwasm_O
     };
 
     // Address collision check
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
     uint16_t count = (op == SCHWASM_OP_UNKNOWN) ? dword : SCHWASM_OP_COUNT[op]; // if SCHWASM_OP_UNKNOWN we are doing DS
     for (uint16_t i = 0; i < count; ++i) {
         if (schwasm->addr > ROM_END && node.addr <= ROM_END) {
@@ -55,7 +85,7 @@ struct Schwasm_Node *schwasm_create_node(struct Schwasm *schwasm, enum Schwasm_O
     return &schwasm->nodes.data[schwasm->nodes.count - 1];
 }
 
-inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, uint16_t addr, bool from_label, long value, Sp_Lexer_Token_Line token_line) {
+inline void schwasm_op_validate(struct Schwasm *schwasm, enum Schwasm_Op op, uint16_t addr, bool from_label, long value, Splexer_Token_Line token_line) {
     switch (op) {
         // 8-bit registers
         case SCHWASM_OP_LDAA_IMM:
@@ -169,14 +199,14 @@ inline void schwasm_node_edit(struct Schwasm_Node *node, uint16_t dword) {
     }
 }
 
-const Sp_Lexer_Token *schwasm_get_token(struct Schwasm *schwasm) {
+const Splexer_Token *schwasm_get_token(struct Schwasm *schwasm) {
     if (schwasm->lexer_attr.idx >= schwasm->lexer.tokens.count) {
         return NULL;
     }
     return &schwasm->lexer.tokens.data[schwasm->lexer_attr.idx];
 }
 
-const Sp_Lexer_Token *schwasm_peek_token(struct Schwasm *schwasm) {
+const Splexer_Token *schwasm_peek_token(struct Schwasm *schwasm) {
     if (schwasm->lexer_attr.idx + 1 >= schwasm->lexer.tokens.count) {
         return NULL;
     }
@@ -184,17 +214,17 @@ const Sp_Lexer_Token *schwasm_peek_token(struct Schwasm *schwasm) {
     return &schwasm->lexer.tokens.data[schwasm->lexer_attr.idx + 1];
 }
 
-const Sp_Lexer_Token *schwasm_next_token(struct Schwasm *schwasm) {
+const Splexer_Token *schwasm_next_token(struct Schwasm *schwasm) {
     ++schwasm->lexer_attr.idx;
     return schwasm_get_token(schwasm);
 }
 
 enum Schwasm_Value_Type schwasm_expect_value(struct Schwasm *schwasm) {
-    const Sp_Lexer_Token *prev = schwasm_get_token(schwasm);
-    const Sp_Lexer_Token *token = schwasm_next_token(schwasm);
+    const Splexer_Token *prev = schwasm_get_token(schwasm);
+    const Splexer_Token *token = schwasm_next_token(schwasm);
 
-    Sp_Lexer_Token_Line prev_line = splexer_token_get_line(&schwasm->lexer, prev);
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+    Splexer_Token_Line prev_line = splexer_token_get_line(&schwasm->lexer, prev);
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
     if (!token || prev_line.line != token_line.line) {
         prev_line.col += prev->sv.count - 1; // points col to the end of the previous token
         sp_die(1, SCHWASM_FILE_FMT " Expected value\n", schwasm_file_arg(schwasm->filename, prev_line));
@@ -215,14 +245,14 @@ enum Schwasm_Value_Type schwasm_expect_value(struct Schwasm *schwasm) {
             sp_die(1, SCHWASM_FILE_FMT " Expected hexadecimal value after $\n", schwasm_file_arg(schwasm->filename, prev_line));
         }
 
-        if (token->type != TOK_IntLiteral && token->type != TOK_ID) {
+        if (token->type != SPLEXER_TOK_IntLiteral && token->type != SPLEXER_TOK_ID) {
             sp_die(1, SCHWASM_FILE_FMT " Unexpected token after $\n", schwasm_file_arg(schwasm->filename, token_line));
         }
 
         return SCHWASM_VALUE_HEX;
-    } else if (token->type == TOK_IntLiteral) {
+    } else if (token->type == SPLEXER_TOK_IntLiteral) {
         return SCHWASM_VALUE_DECIMAL;
-    } else if (token->type == TOK_ID) {
+    } else if (token->type == SPLEXER_TOK_ID) {
         return SCHWASM_VALUE_LABEL;
     } else {
         sp_die(1, SCHWASM_FILE_FMT " Unexpected value\n", schwasm_file_arg(schwasm->filename, token_line));
@@ -240,7 +270,7 @@ void schwasm_destroy(struct Schwasm *schwasm) {
 static inline void schwasm_generate_ir__loop(struct Schwasm *schwasm);
 
 void schwasm_generate_ir(struct Schwasm *schwasm) {
-    Sp_Lexer_Return_Code code;
+    Splexer_Return_Code code;
     do {
     } while ((code = splexer_tokenize(&schwasm->lexer)) == SPLEXER_OK);
 
@@ -266,14 +296,14 @@ void schwasm_generate_ir(struct Schwasm *schwasm) {
 }
 
 static inline void schwasm_generate_ir__loop(struct Schwasm *schwasm) {
-    const Sp_Lexer_Token *prev = NULL;
-    const Sp_Lexer_Token *token = schwasm_get_token(schwasm);
-    Sp_Lexer_Token_Line prev_line = {0};
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+    const Splexer_Token *prev = NULL;
+    const Splexer_Token *token = schwasm_get_token(schwasm);
+    Splexer_Token_Line prev_line = {0};
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
     void *data = NULL;
 
     if (!token) {
-        sp_die(1, SCHWASM_FILE_FMT " Unexpected initial token\n", schwasm_file_arg(schwasm->filename, ((Sp_Lexer_Token_Line) {
+        sp_die(1, SCHWASM_FILE_FMT " Unexpected initial token\n", schwasm_file_arg(schwasm->filename, ((Splexer_Token_Line) {
                                                                                                           .line = 1,
                                                                                                           .col = 1,
                                                                                                       })));
@@ -288,7 +318,7 @@ static inline void schwasm_generate_ir__loop(struct Schwasm *schwasm) {
             sp_die(1, SCHWASM_FILE_FMT " Trailing tokens after instruction\n", schwasm_file_arg(schwasm->filename, token_line));
         }
 
-        if (token->type != TOK_ID) {
+        if (token->type != SPLEXER_TOK_ID) {
             sp_die(1,
                    SCHWASM_FILE_FMT " Failed to parse unknown symbol \"%s\"\n",
                    schwasm_file_arg(schwasm->filename, token_line),
@@ -299,10 +329,10 @@ static inline void schwasm_generate_ir__loop(struct Schwasm *schwasm) {
 
         Schwasm_Dispatcher *dispatcher = schwasm_dispatcher_get_sv(token->sv);
         if (!dispatcher) {
-            const Sp_Lexer_Token *peek = schwasm_peek_token(schwasm);
-            Sp_Lexer_Token_Line peek_line = splexer_token_get_line(&schwasm->lexer, peek);
+            const Splexer_Token *peek = schwasm_peek_token(schwasm);
+            Splexer_Token_Line peek_line = splexer_token_get_line(&schwasm->lexer, peek);
 
-            if (!peek || peek->type != TOK_ID || token_line.line != peek_line.line || !(dispatcher = schwasm_dispatcher_get_sv(peek->sv))) {
+            if (!peek || peek->type != SPLEXER_TOK_ID || token_line.line != peek_line.line || !(dispatcher = schwasm_dispatcher_get_sv(peek->sv))) {
                 sp_die(1, SCHWASM_FILE_FMT " Failed to parse unknown instruction \"" SP_SV_FMT "\"\n", schwasm_file_arg(schwasm->filename, token_line), sp_sv_arg(token->sv));
             }
 

@@ -8,6 +8,7 @@ Schwasm is designed according to the [**G-CPU Specification**](https://mil.ufl.e
 
 - Direct, extended, and immediate addressing into the **4kx8 ROM** and **4kx8 RAM**.
 - Both decimal and hexadecimal (`$`) integer literals are supported.
+- Comment support using (`;`) delimiter.
 - Error reporting on line and column number
 - Labels and `EQU` (akin to `#include`)
     - Supports backward referencing (label definition after usage)

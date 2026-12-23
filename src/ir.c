@@ -6,14 +6,55 @@ typedef Sp_Hash_Table(Sp_String_View, Schwasm_Dispatcher *) Schwasm_Dispatch_Tab
 
 static Schwasm_Dispatch_Table schwasm_dispatch_table = {0};
 
-static inline long parse_hex_or_die(struct Schwasm *schwasm, const Sp_Lexer_Token *token) {
-    errno = 0;
-    char *endptr;
-    long value = strtol(token->sv.ptr, &endptr, 16);
+static inline long parse_hex_or_die(struct Schwasm *schwasm, const Splexer_Token *token) {
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
 
-    if (errno != 0 || endptr - token->sv.ptr < (long) (token->sv.count + token->int_lit.suffixes.count)) {
-        Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
-        sp_die(1, SCHWASM_FILE_FMT " Error parsing hexadecimal value\n", schwasm_file_arg(schwasm->filename, token_line));
+    long value = 0;
+    for (size_t i = 0; i < token->sv.count; ++i) {
+        char c = token->sv.ptr[i];
+        long digit;
+
+        if (c >= '0' && c <= '9') {
+            digit = (c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            digit = (c - 'a' + 10);
+        } else if (c >= 'A' && c <= 'F') {
+            digit = (c - 'A' + 10);
+        } else {
+            sp_die(1, SCHWASM_FILE_FMT " Illegal characters in hexadecimal literal\n", schwasm_file_arg(schwasm->filename, token_line));
+            sp_unreachable();
+        }
+
+        if (value > (LONG_MAX - digit) / 16) {
+            sp_die(1, SCHWASM_FILE_FMT " Overflow when parsing hexadecimal\n", schwasm_file_arg(schwasm->filename, token_line));
+        }
+
+        value = (value * 16) + digit;
+    }
+
+    return value;
+}
+
+static inline long parse_dec_or_die(struct Schwasm *schwasm, const Splexer_Token *token) {
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+
+    long value = 0;
+    for (size_t i = 0; i < token->sv.count; ++i) {
+        char c = token->sv.ptr[i];
+        long digit;
+
+        if (c >= '0' && c <= '9') {
+            digit = (c - '0');
+        } else {
+            sp_die(1, SCHWASM_FILE_FMT " Illegal characters in decimal literal\n", schwasm_file_arg(schwasm->filename, token_line));
+            sp_unreachable();
+        }
+
+        if (value > (LONG_MAX - digit) / 10) {
+            sp_die(1, SCHWASM_FILE_FMT " Overflow when parsing decimal\n", schwasm_file_arg(schwasm->filename, token_line));
+        }
+
+        value = (value * 10) + digit;
     }
 
     return value;
@@ -25,7 +66,7 @@ static inline long parse_hex_or_die(struct Schwasm *schwasm, const Sp_Lexer_Toke
             (__value__) = parse_hex_or_die((__schwasm__), ((__token__) = schwasm_get_token((__schwasm__)))); \
             break;                                                                                           \
         case SCHWASM_VALUE_DECIMAL:                                                                          \
-            (__value__) = ((__token__) = schwasm_get_token((__schwasm__)))->int_lit.value;                   \
+            (__value__) = parse_dec_or_die((__schwasm__), ((__token__) = schwasm_get_token((__schwasm__)))); \
             break;                                                                                           \
         case SCHWASM_VALUE_LABEL:                                                                            \
             (__token__) = schwasm_get_token((__schwasm__));                                                  \
@@ -48,11 +89,11 @@ enum GCPU_REG {
 static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
     schwasm_expect_org(schwasm);
 
-    const Sp_Lexer_Token *token = schwasm_get_token(schwasm);
-    const Sp_Lexer_Token *next = schwasm_peek_token(schwasm);
+    const Splexer_Token *token = schwasm_get_token(schwasm);
+    const Splexer_Token *next = schwasm_peek_token(schwasm);
 
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
-    Sp_Lexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+    Splexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
     if (!next || token_line.line != next_line.line) {
         sp_die(1, SCHWASM_FILE_FMT " Expected rhs\n", schwasm_file_arg(schwasm->filename, token_line));
     }
@@ -61,8 +102,8 @@ static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
     long value = 0;
     bool deferred = false;
     sp_ht_node_t(&schwasm->label_table) *query = NULL;
-    if (next->type == TOK_Pound) {   // immediate addressing
-        schwasm_next_token(schwasm); // consume the TOK_Pound
+    if (next->type == SPLEXER_TOK_Operator && next->op_type == SPLEXER_OP_Pound) { // immediate addressing
+        schwasm_next_token(schwasm);                                               // consume the TOK_Pound
 
         switch (reg) {
             case GCPU_REGA:
@@ -111,12 +152,12 @@ static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
         next = schwasm_peek_token(schwasm);
         next_line = splexer_token_get_line(&schwasm->lexer, next);
 
-        if (next && next->type == TOK_Comma && token_line.line == next_line.line) {
+        if (next && next->type == SPLEXER_TOK_Operator && next->op_type == SPLEXER_OP_Comma && token_line.line == next_line.line) {
             schwasm_next_token(schwasm);
 
             next = schwasm_next_token(schwasm);
             next_line = splexer_token_get_line(&schwasm->lexer, next);
-            if (!next || next->type != TOK_ID || next_line.line != token_line.line) {
+            if (!next || next->type != SPLEXER_TOK_ID || next_line.line != token_line.line) {
                 sp_die(1, SCHWASM_FILE_FMT " Expected address register for indexed addressing\n", schwasm_file_arg(schwasm->filename, token_line));
             }
 
@@ -167,11 +208,11 @@ static inline void ld_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
 static inline void st_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
     schwasm_expect_org(schwasm);
 
-    const Sp_Lexer_Token *token = schwasm_get_token(schwasm);
-    const Sp_Lexer_Token *next = schwasm_peek_token(schwasm);
+    const Splexer_Token *token = schwasm_get_token(schwasm);
+    const Splexer_Token *next = schwasm_peek_token(schwasm);
 
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
-    Sp_Lexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+    Splexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
     if (!next || token_line.line != next_line.line) {
         sp_die(1, SCHWASM_FILE_FMT " Expected rhs\n", schwasm_file_arg(schwasm->filename, token_line));
     }
@@ -181,7 +222,7 @@ static inline void st_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
     bool deferred = false;
     sp_ht_node_t(&schwasm->label_table) *query = NULL;
 
-    if (next->type == TOK_Pound) {
+    if (next->type == SPLEXER_TOK_Operator && next->op_type == SPLEXER_OP_Pound) {
         sp_die(1, SCHWASM_FILE_FMT " Unexpected immediate value; store operations cannot be performed onto immediate value\n", schwasm_file_arg(schwasm->filename, next_line));
     } else {
         switch (reg) {
@@ -203,12 +244,12 @@ static inline void st_ex(struct Schwasm *schwasm, enum GCPU_REG reg) {
         next = schwasm_peek_token(schwasm);
         next_line = splexer_token_get_line(&schwasm->lexer, next);
 
-        if (next && next->type == TOK_Comma && token_line.line == next_line.line) {
+        if (next && next->type == SPLEXER_TOK_Operator && next->op_type == SPLEXER_OP_Comma && token_line.line == next_line.line) {
             schwasm_next_token(schwasm);
 
             next = schwasm_next_token(schwasm);
             next_line = splexer_token_get_line(&schwasm->lexer, next);
-            if (!next || next->type != TOK_ID || next_line.line != token_line.line) {
+            if (!next || next->type != SPLEXER_TOK_ID || next_line.line != token_line.line) {
                 sp_die(1, SCHWASM_FILE_FMT " Expected address register for indexed addressing\n", schwasm_file_arg(schwasm->filename, token_line));
             }
 
@@ -261,11 +302,11 @@ static inline void branch_ex(struct Schwasm *schwasm, enum Schwasm_Op op) {
 
     schwasm_expect_org(schwasm);
 
-    const Sp_Lexer_Token *token = schwasm_get_token(schwasm);
-    const Sp_Lexer_Token *next = schwasm_peek_token(schwasm);
+    const Splexer_Token *token = schwasm_get_token(schwasm);
+    const Splexer_Token *next = schwasm_peek_token(schwasm);
 
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
-    Sp_Lexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+    Splexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
     if (!next || token_line.line != next_line.line) {
         sp_die(1, SCHWASM_FILE_FMT " Expected rhs\n", schwasm_file_arg(schwasm->filename, token_line));
     }
@@ -274,7 +315,7 @@ static inline void branch_ex(struct Schwasm *schwasm, enum Schwasm_Op op) {
     bool deferred = false;
     sp_ht_node_t(&schwasm->label_table) *query = NULL;
 
-    if (next->type == TOK_Pound) {
+    if (next->type == SPLEXER_TOK_Operator && next->op_type == SPLEXER_OP_Pound) {
         sp_die(1, SCHWASM_FILE_FMT " Unexpected immediate value; branch operations require lower-order byte of addr\n", schwasm_file_arg(schwasm->filename, next_line));
     } else {
         schwasm_ir_expect_value_macro(schwasm, token, addr, query, deferred);
@@ -296,13 +337,13 @@ enum Declare_Directive {
 // Preprocessor directives with a period in their identifier are tokenized as separate tokens by Splexer.
 // As a downstream workaround, pointer contiguity is enforced below to disallow whitespace between DC/DS, '.', and 'B'.
 static void d_ex(struct Schwasm *schwasm, enum Declare_Directive directive) {
-    const Sp_Lexer_Token *prev = schwasm_get_token(schwasm);
-    const Sp_Lexer_Token *token = schwasm_next_token(schwasm);
+    const Splexer_Token *prev = schwasm_get_token(schwasm);
+    const Splexer_Token *token = schwasm_next_token(schwasm);
 
-    Sp_Lexer_Token_Line prev_line = splexer_token_get_line(&schwasm->lexer, prev);
-    Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
+    Splexer_Token_Line prev_line = splexer_token_get_line(&schwasm->lexer, prev);
+    Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, token);
 
-    if (!token || prev_line.line != token_line.line || token->type != TOK_Period || prev->sv.ptr + prev->sv.count != token->sv.ptr) {
+    if (!token || prev_line.line != token_line.line || (token->type != SPLEXER_TOK_Operator || token->op_type != SPLEXER_OP_Period) || prev->sv.ptr + prev->sv.count != token->sv.ptr) {
         sp_die(1, SCHWASM_FILE_FMT " Failed to parse assembly directive \"" SP_SV_FMT "\"\n", schwasm_file_arg(schwasm->filename, prev_line), sp_sv_arg(prev->sv));
     }
 
@@ -328,7 +369,7 @@ static void d_ex(struct Schwasm *schwasm, enum Declare_Directive directive) {
                     }
                     break;
                 case SCHWASM_VALUE_DECIMAL:
-                    value = schwasm_get_token(schwasm)->int_lit.value;
+                    value = parse_dec_or_die(schwasm, schwasm_get_token(schwasm));
                     if (value > UINT8_MAX) {
                         token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
                         sp_die(1, SCHWASM_FILE_FMT " Value too large; ROM word size is 8-bit\n", schwasm_file_arg(schwasm->filename, token_line));
@@ -342,9 +383,9 @@ static void d_ex(struct Schwasm *schwasm, enum Declare_Directive directive) {
             }
             schwasm_create_node(schwasm, SCHWASM_AD_DC, (uint16_t) value);
 
-            const Sp_Lexer_Token *next = schwasm_peek_token(schwasm);
-            Sp_Lexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
-            if (next && next->type == TOK_Comma && splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm)).line == next_line.line) {
+            const Splexer_Token *next = schwasm_peek_token(schwasm);
+            Splexer_Token_Line next_line = splexer_token_get_line(&schwasm->lexer, next);
+            if (next && next->type == SPLEXER_TOK_Operator && next->op_type == SPLEXER_OP_Comma && splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm)).line == next_line.line) {
                 schwasm_next_token(schwasm);
                 goto dc_loop;
             }
@@ -355,7 +396,7 @@ static void d_ex(struct Schwasm *schwasm, enum Declare_Directive directive) {
                     value = parse_hex_or_die(schwasm, schwasm_get_token(schwasm));
                     break;
                 case SCHWASM_VALUE_DECIMAL:
-                    value = schwasm_get_token(schwasm)->int_lit.value;
+                    value = parse_dec_or_die(schwasm, schwasm_get_token(schwasm));
                     break;
                 case SCHWASM_VALUE_LABEL:
                     // TODO: should support rhs labels
@@ -381,8 +422,8 @@ static void d_ex(struct Schwasm *schwasm, enum Declare_Directive directive) {
 static void org(struct Schwasm *schwasm, void *data) {
     (void) data;
     long value = 0;
-    const Sp_Lexer_Token *token;
-    Sp_Lexer_Token_Line token_line;
+    const Splexer_Token *token;
+    Splexer_Token_Line token_line;
     switch (schwasm_expect_value(schwasm)) {
         case SCHWASM_VALUE_HEX:
             value = parse_hex_or_die(schwasm, (token = schwasm_get_token(schwasm)));
@@ -393,7 +434,7 @@ static void org(struct Schwasm *schwasm, void *data) {
             }
             break;
         case SCHWASM_VALUE_DECIMAL:
-            value = (token = schwasm_get_token(schwasm))->int_lit.value;
+            value = parse_dec_or_die(schwasm, (token = schwasm_get_token(schwasm)));
             if (value > RAM_END) {
                 token_line = splexer_token_get_line(&schwasm->lexer, token);
                 sp_die(1, SCHWASM_FILE_FMT " Address out of bounds (%ld)\n", schwasm_file_arg(schwasm->filename, token_line), value);
@@ -518,20 +559,20 @@ static void iny(struct Schwasm *schwasm, void *data) {
 static void equ(struct Schwasm *schwasm, void *data) {
     if (!data) {
         // no lhs label was found
-        Sp_Lexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
+        Splexer_Token_Line token_line = splexer_token_get_line(&schwasm->lexer, schwasm_get_token(schwasm));
         sp_die(1, SCHWASM_FILE_FMT " EQU requires a label definition\n", schwasm_file_arg(schwasm->filename, token_line));
     }
-    const Sp_Lexer_Token *label_token = (const Sp_Lexer_Token *) data;
+    const Splexer_Token *label_token = (const Splexer_Token *) data;
 
     long value = 0;
-    const Sp_Lexer_Token *token;
-    Sp_Lexer_Token_Line token_line;
+    const Splexer_Token *token;
+    Splexer_Token_Line token_line;
     switch (schwasm_expect_value(schwasm)) {
         case SCHWASM_VALUE_HEX:
             value = parse_hex_or_die(schwasm, (token = schwasm_get_token(schwasm)));
             break;
         case SCHWASM_VALUE_DECIMAL:
-            value = (token = schwasm_get_token(schwasm))->int_lit.value;
+            value = parse_dec_or_die(schwasm, (token = schwasm_get_token(schwasm)));
             break;
         case SCHWASM_VALUE_LABEL:
             token_line = splexer_token_get_line(&schwasm->lexer, (token = schwasm_get_token(schwasm)));
@@ -573,8 +614,6 @@ __attribute__((constructor)) static void schwasm_dispatch_table_constructor(void
     sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("COMB"), &comb);
     sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("SHFA_L"), &shfa_l);
     sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("SHFA_R"), &shfa_r);
-    sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("SHFB_L"), &shfb_l);
-    sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("SHFB_R"), &shfb_r);
     sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("BEQ"), &beq);
     sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("BNE"), &bne);
     sp_ht_insert(&schwasm_dispatch_table, sp_cstr_slice("BN"), &bn);
